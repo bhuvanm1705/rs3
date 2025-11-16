@@ -10,17 +10,23 @@ from langchain_core.documents import Document
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
 
+
 # ==========================================
-# 🔑 API KEY
+# 🔑 API KEY (Streamlit Cloud reads from secrets)
 # ==========================================
-import os
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+
+if not GROQ_API_KEY:
+    st.error("❌ GROQ_API_KEY not found. Add it in Streamlit → Settings → Secrets.")
+    st.stop()
+
 
 # ==========================================
 # Streamlit Page
 # ==========================================
 st.set_page_config(page_title="Road Safety GPT", page_icon="🚧", layout="wide")
 st.title("🚧 Road Safety Intervention GPT")
+
 
 # ==========================================
 # Load Data
@@ -49,6 +55,7 @@ def load_data():
 
     return documents
 
+
 # ==========================================
 # Build Vectorstore
 # ==========================================
@@ -61,21 +68,26 @@ def create_vector_db(_docs):
     vs = FAISS.from_documents(_docs, embed)
     return vs
 
+
 docs = load_data()
 vectorstore = create_vector_db(docs)
 
+
+# ==========================================
 # Chat history
+# ==========================================
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# ==========================================
+
 # Display chat history
-# ==========================================
 for msg in st.session_state.messages:
     st.chat_message(msg["role"]).write(msg["content"])
 
+
 # User input
 prompt = st.chat_input("Describe the issue (e.g. 'Damaged Stop Sign')") or ""
+
 
 # ==========================================
 # MAIN LOGIC
@@ -89,7 +101,7 @@ if prompt:
     if vectorstore:
 
         # ---------------------------
-        # LLM (Updated Groq Model)
+        # LLM
         # ---------------------------
         llm = ChatGroq(
             model="llama-3.1-8b-instant",
@@ -97,12 +109,12 @@ if prompt:
         )
 
         # ---------------------------
-        # Retriever
+        # Retriever (Using LCEL)
         # ---------------------------
         retriever = vectorstore.as_retriever(search_kwargs={"k": 4})
 
         # ---------------------------
-        # Prompt template
+        # Prompt Template
         # ---------------------------
         template = """
 You are a Road Safety Expert. Use the provided context to answer clearly.
@@ -134,15 +146,17 @@ Question:
         # ---------------------------
         # Generate the answer
         # ---------------------------
-        answer = rag_chain.invoke(prompt or "")
+        answer = rag_chain.invoke(prompt)
 
         # Display response
         with st.chat_message("assistant"):
             st.write(answer)
 
-            # Show citations
+            # ---------------------------
+            # Show citations (CORRECT SEARCH METHOD)
+            # ---------------------------
             with st.expander("View Official Reference Sources"):
-                retrieved_docs = retriever.get_relevant_documents(prompt or "")
+                retrieved_docs = vectorstore.similarity_search(prompt, k=4)
                 for d in retrieved_docs:
                     st.write(f"- **{d.metadata['code']}** (Clause {d.metadata['clause']})")
 
